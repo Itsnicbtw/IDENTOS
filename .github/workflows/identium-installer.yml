@@ -61,27 +61,27 @@ jobs:
           test "$(grep -cx true build/installed-layout.txt)" -eq 4
           grep -Fq /dev/sda1 build/installed-layout.txt
           grep -Fq /dev/sda2 build/installed-layout.txt
-      - name: Boot installed UEFI disk in isolated QEMU
+      - name: Boot twice and verify persistence on identical UEFI VM disk
         run: |
           set -euo pipefail
-          firmware=""
+          code=""
+          vars=""
           for candidate in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd; do
-            if [ -f "$candidate" ]; then firmware="$candidate"; break; fi
+            if [ -f "$candidate" ]; then
+              code="$candidate"
+              vars="${candidate/OVMF_CODE/OVMF_VARS}"
+              [ -f "$vars" ] && break
+            fi
           done
-          test -n "$firmware"
-          set +e
-          timeout 90s qemu-system-x86_64 -machine q35 -m 1024 -smp 2 -display none -monitor none -no-reboot -nic none \
-            -serial file:build/uefi-boot.log -bios "$firmware" \
-            -drive file=build/identium-installer-test.img,format=raw,if=virtio >/dev/null 2>build/qemu-stderr.log
-          code=$?
-          set -e
-          echo "QEMU exit code: $code"
-          grep -Fq 'IDENT OS | independent minimal rootfs | experimental' build/uefi-boot.log || {
-            tail -100 build/uefi-boot.log || true
-            cat build/qemu-stderr.log
-            exit 1
-          }
-          echo 'PASS: installed UEFI disk launched IDENTIUM PID 1'
+          test -f "$code"
+          test -f "$vars"
+          cp "$vars" build/OVMF_VARS_TEST.fd
+          python3 tests/test-identium-uefi-persistence.py \
+            --disk build/identium-installer-test.img \
+            --ovmf-code "$code" \
+            --ovmf-vars build/OVMF_VARS_TEST.fd \
+            --log-dir build
+          cp build/uefi-boot-2.log build/uefi-boot.log
       - name: Publish boot-tested disposable VM image
         if: success()
         uses: actions/upload-artifact@v4
@@ -101,6 +101,8 @@ jobs:
           path: |
             build/installed-layout.txt
             build/uefi-boot.log
+            build/uefi-boot-1.log
+            build/uefi-boot-2.log
             build/qemu-stderr.log
             build/libguestfs-diagnostic.log
             build/identium-installer-test.img.sha256
