@@ -13,40 +13,6 @@ PERSIST = b"IDENTIUM: persistent storage available at /persist"
 TOKEN = b"identium-persistence-check-2026"
 FILE = "/persist/.identium-vm-ci-marker"
 
-def boot(command, expect, logfile, timeout):
-    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, bufsize=0)
-    selector = selectors.DefaultSelector()
-    selector.register(process.stdout, selectors.EVENT_READ)
-    output = bytearray()
-    sent = False
-    deadline = time.monotonic() + timeout
-    try:
-        with open(logfile, "wb") as log:
-            while time.monotonic() < deadline and process.poll() is None:
-                for key, _ in selector.select(timeout=0.5):
-                    chunk = os.read(key.fileobj.fileno(), 65536)
-                    if not chunk:
-                        continue
-                    output.extend(chunk)
-                    log.write(chunk)
-                    log.flush()
-                    if len(output) > 2_000_000:
-                        del output[:-100000]
-                if not sent and BANNER in output and PERSIST in output:
-                    process.stdin.write(command_to_send.encode("ascii") if False else b"")
-                    # Actual command is supplied as a function argument below.
-                    sent = True
-            return bytes(output), sent
-    finally:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-        selector.close()
-
 def boot_once(args, guest_command, expected, logfile):
     proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, bufsize=0)
